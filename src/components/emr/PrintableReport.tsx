@@ -112,7 +112,9 @@ const hasNkda =
               <div>
   <span className="font-bold text-slate-700">Age/Gender:</span>{' '}
   <span className="text-slate-900">
-    {patient.age ? patient.age : 'N/A'} / {patient.gender ? patient.gender.charAt(0).toUpperCase() + patient.gender.slice(1) : 'N/A'}
+    {patient.age !== null && patient.age !== undefined
+  ? `${patient.age} ${patient.age_unit || 'years'}`
+  : 'N/A'}/ {patient.gender ? patient.gender.charAt(0).toUpperCase() + patient.gender.slice(1) : 'N/A'}
   </span>
 </div>
               <div>

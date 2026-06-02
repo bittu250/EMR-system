@@ -12,11 +12,20 @@ export default function PatientInfoStep() {
     setPatient({ ...patient, [field]: value });
   };
 
- const handleDobChange = (dob: string) => {
+const handleDobChange = (dob: string) => {
   const age = dob
-    ? Math.floor((Date.now() - new Date(dob).getTime()) / (365.25 * 24 * 60 * 60 * 1000))
+    ? Math.floor(
+        (Date.now() - new Date(dob).getTime()) /
+        (365.25 * 24 * 60 * 60 * 1000)
+      )
     : '';
-  setPatient({ ...patient, date_of_birth: dob, age: age ? `${age} years` : '' });
+
+  setPatient({
+    ...patient,
+    date_of_birth: dob,
+    age: age ? String(age) : '',
+    age_unit: 'years',
+  });
 };
 
   return (
@@ -42,8 +51,8 @@ export default function PatientInfoStep() {
         </FormField>
         <FormField label="Age" error={getError('age')} hint="Auto-calculated from DOB, but editable">
   <TextInput
-    type="text"
-    value={patient.age || ''}
+  type="number"
+  value={patient.age || ''}
     onChange={v => update('age', v)}
     placeholder="e.g. 25 years or 2 months"
     error={!!getError('age')}

@@ -238,23 +238,31 @@ export function EMRProvider({ children }: { children: React.ReactNode }) {
       }
   
       const patientPayload = {
-        first_name: (patient as any).first_name,
-        last_name: (patient as any).last_name,
-        date_of_birth: (patient as any).date_of_birth,
-        age: Number((patient as any).age) || 0,
-       
-        gender: (patient as any).gender,
-        phone: (patient as any).phone,
-        email: (patient as any).email || null,
-        address: (patient as any).address || null,
-        emergency_contact_name: (patient as any).emergency_contact_name || null,
-        emergency_contact_phone: (patient as any).emergency_contact_phone || null,
-        insurance_provider: (patient as any).insurance_provider || null,
-        insurance_id: (patient as any).insurance_id || null,
-        blood_type: (patient as any).blood_type || null,
-        marital_status: (patient as any).marital_status || null,
-        occupation: (patient as any).occupation || null,
-      };
+  first_name: (patient as any).first_name,
+  last_name: (patient as any).last_name,
+  date_of_birth: (patient as any).date_of_birth,
+
+  age:
+    (patient as any).age !== '' &&
+    (patient as any).age !== null &&
+    (patient as any).age !== undefined
+      ? Number((patient as any).age)
+      : null,
+
+  age_unit: (patient as any).age_unit || 'years',
+
+  gender: (patient as any).gender,
+  phone: (patient as any).phone,
+  email: (patient as any).email || null,
+  address: (patient as any).address || null,
+  emergency_contact_name: (patient as any).emergency_contact_name || null,
+  emergency_contact_phone: (patient as any).emergency_contact_phone || null,
+  insurance_provider: (patient as any).insurance_provider || null,
+  insurance_id: (patient as any).insurance_id || null,
+  blood_type: (patient as any).blood_type || null,
+  marital_status: (patient as any).marital_status || null,
+  occupation: (patient as any).occupation || null,
+};
 
       const { data: patientData, error: patientError } = await supabase
         .from('patients')
@@ -369,13 +377,15 @@ if (validMedications.length > 0) {
         }
       }
 
-      const soapPayload = {
-        record_id: recordData.id,
-        subjective: (soapNote as any).subjective,
-        objective: (soapNote as any).objective,
-        assessment: (soapNote as any).assessment,
-        plan: (soapNote as any).plan,
-      };
+const soapPayload = {
+  record_id: recordData.id,
+  subjective: (soapNote as any).subjective,
+  objective: (soapNote as any).objective,
+  assessment: (soapNote as any).assessment,
+  plan: (soapNote as any).plan,
+  vitals: (soapNote as any).vitals || {},
+  diagnosis_codes: (soapNote as any).diagnosis_codes || [],
+};                                                        
 
       const { error: soapError } = await supabase
         .from('soap_notes')
@@ -432,14 +442,221 @@ if (validMedications.length > 0) {
     }
   }, [loadRecords]);
 
-  const convertToFHIR = useCallback(async () => {
-    try {
-      console.log('FHIR conversion not connected yet');
-      setFhirBundle(null);
-    } catch (err) {
-      console.error('FHIR conversion error:', err);
+const convertToFHIR = useCallback(async () => {
+  try {
+    const patientId = `patient-${Date.now()}`;
+    const encounterId = `encounter-${Date.now()}`;
+
+    const bundle = {
+      resourceType: 'Bundle',
+      id: `bundle-${Date.now()}`,
+      type: 'collection',
+      timestamp: new Date().toISOString(),
+      total: 0,
+      entry: [] as any[],
+    };
+
+    const patientResource = {
+      resourceType: 'Patient',
+      id: patientId,
+      name: [
+        {
+          use: 'official',
+          given: [patient.first_name],
+          family: patient.last_name,
+        },
+      ],
+      gender: patient.gender,
+      birthDate: patient.date_of_birth,
+      telecom: [
+        {
+          system: 'phone',
+          value: patient.phone,
+        },
+        {
+          system: 'email',
+          value: patient.email,
+        },
+      ].filter(t => t.value),
+      address: patient.address
+        ? [
+            {
+              text: patient.address,
+            },
+          ]
+        : [],
+    };
+
+    bundle.entry.push({ resource: patientResource });
+
+    const encounterResource = {
+      resourceType: 'Encounter',
+      id: encounterId,
+      status: 'finished',
+      class: {
+        system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode',
+        code: 'AMB',
+        display: 'ambulatory',
+      },
+      subject: {
+        reference: `Patient/${patientId}`,
+      },
+      period: {
+        start: record.record_date || new Date().toISOString(),
+      },
+    };
+
+    bundle.entry.push({ resource: encounterResource });
+
+    if (record.chief_complaint) {
+      bundle.entry.push({
+        resource: {
+          resourceType: 'Condition',
+          id: `condition-${Date.now()}`,
+          clinicalStatus: {
+            coding: [
+              {
+                system: 'http://terminology.hl7.org/CodeSystem/condition-clinical',
+                code: 'active',
+                display: 'Active',
+              },
+            ],
+          },
+          code: {
+            text: record.chief_complaint,
+          },
+          subject: {
+            reference: `Patient/${patientId}`,
+          },
+          encounter: {
+            reference: `Encounter/${encounterId}`,
+          },
+          note: [
+            {
+              text: record.hpi,
+            },
+          ],
+        },
+      });
     }
-  }, []);
+
+    Object.entries(record.review_of_systems || {}).forEach(([system, value]) => {
+      if (value) {
+        bundle.entry.push({
+          resource: {
+            resourceType: 'Observation',
+            id: `ros-${system}-${Date.now()}`,
+            status: 'final',
+            code: {
+              text: `Review of Systems - ${system}`,
+            },
+            subject: {
+              reference: `Patient/${patientId}`,
+            },
+            encounter: {
+              reference: `Encounter/${encounterId}`,
+            },
+            valueString: String(value),
+          },
+        });
+      }
+    });
+
+    medications
+      .filter((m: any) => !m.is_none && m.medication_name)
+      .forEach((m: any, index: number) => {
+        bundle.entry.push({
+          resource: {
+            resourceType: 'MedicationStatement',
+            id: `medication-${index + 1}`,
+            status: m.is_current ? 'active' : 'stopped',
+            medicationCodeableConcept: {
+              text: m.medication_name,
+            },
+            subject: {
+              reference: `Patient/${patientId}`,
+            },
+            dosage: [
+              {
+                text: `${m.dosage || ''} ${m.frequency || ''} ${m.route || ''}`.trim(),
+              },
+            ],
+            note: m.notes ? [{ text: m.notes }] : [],
+          },
+        });
+      });
+
+    allergies
+      .filter((a: any) => !a.is_nkda && a.allergen)
+      .forEach((a: any, index: number) => {
+        bundle.entry.push({
+          resource: {
+            resourceType: 'AllergyIntolerance',
+            id: `allergy-${index + 1}`,
+            clinicalStatus: {
+              coding: [
+                {
+                  system: 'http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical',
+                  code: 'active',
+                  display: 'Active',
+                },
+              ],
+            },
+            verificationStatus: {
+              coding: [
+                {
+                  system: 'http://terminology.hl7.org/CodeSystem/allergyintolerance-verification',
+                  code: 'confirmed',
+                  display: 'Confirmed',
+                },
+              ],
+            },
+            criticality: a.criticality || 'unable-to-assess',
+            code: {
+              text: a.allergen,
+            },
+            patient: {
+              reference: `Patient/${patientId}`,
+            },
+            reaction: [
+              {
+                manifestation: [
+                  {
+                    text: a.reaction || 'Reaction not documented',
+                  },
+                ],
+                severity: a.severity || 'mild',
+              },
+            ],
+          },
+        });
+      });
+
+    bundle.entry.push({
+      resource: {
+        resourceType: 'ClinicalImpression',
+        id: `clinical-impression-${Date.now()}`,
+        status: 'completed',
+        subject: {
+          reference: `Patient/${patientId}`,
+        },
+        encounter: {
+          reference: `Encounter/${encounterId}`,
+        },
+        summary: soapNote.assessment || record.chief_complaint,
+        description: soapNote.plan || '',
+      },
+    });
+
+    bundle.total = bundle.entry.length;
+    setFhirBundle(bundle);
+
+    console.log('GENERATED FHIR BUNDLE:', bundle);
+  } catch (err) {
+    console.error('FHIR conversion error:', err);
+    alert('FHIR conversion failed. Check console.');
+  }
+}, [patient, record, medications, allergies, soapNote]);
 
   const loadComparisonScores = useCallback(async () => {
     try {

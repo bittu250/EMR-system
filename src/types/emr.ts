@@ -62,6 +62,7 @@ export interface Medication {
   start_date?: string;
   end_date?: string;
   is_current: boolean;
+  is_none?: boolean;
   notes?: string;
 }
 
@@ -70,6 +71,8 @@ export interface Allergy {
   allergen: string;
   reaction: string;
   severity: string;
+  criticality?: 'low' | 'high' | 'unable-to-assess';
+  is_nkda?: boolean;
   onset_date?: string;
   notes?: string;
 }
@@ -163,6 +166,7 @@ export const EMPTY_MEDICATION: Medication = {
   start_date: '',
   end_date: '',
   is_current: true,
+  is_none: false,
   notes: '',
 };
 
@@ -170,6 +174,8 @@ export const EMPTY_ALLERGY: Allergy = {
   allergen: '',
   reaction: '',
   severity: '',
+  criticality: 'unable-to-assess',
+  is_nkda: false,
   onset_date: '',
   notes: '',
 };
