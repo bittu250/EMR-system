@@ -9,10 +9,24 @@ interface PrintableReportProps {
 export default function PrintableReport({ record, onClose }: PrintableReportProps) {
   const printRef = useRef<HTMLDivElement>(null);
 
-  const patient = record.patients || {};
-  const soapNote = record.soap_notes?.[0] || {};
-  const medications = record.medications || [];
-  const allergies = record.allergies || [];
+const patient = record.patients || record.patient || record;
+
+const soapNote = Array.isArray(record.soap_notes)
+  ? record.soap_notes[0] || {}
+  : record.soap_notes || {};
+
+const medications = Array.isArray(record.medications)
+  ? record.medications
+  : [];
+
+const allergies = Array.isArray(record.allergies)
+  ? record.allergies
+  : [];
+
+const vitals =
+  typeof soapNote.vitals === 'string'
+    ? JSON.parse(soapNote.vitals || '{}')
+    : soapNote.vitals || {};
   const hasNoMeds =
   medications.length > 0 &&
   (medications[0]?.medication_name || '').trim().toLowerCase() === 'none';
@@ -20,7 +34,7 @@ export default function PrintableReport({ record, onClose }: PrintableReportProp
 const hasNkda =
   allergies.length > 0 &&
   ['nkda', 'none'].includes((allergies[0]?.allergen || '').trim().toLowerCase());
-  const vitals = soapNote.vitals || {};
+  
   const ros = record.review_of_systems || {};
 
   const handlePrint = () => {
